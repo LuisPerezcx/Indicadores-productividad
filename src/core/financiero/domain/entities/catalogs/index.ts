@@ -1,0 +1,14 @@
+export { SucursalCatalogEntity } from './sucursal.catalog.entity';
+export { ZonaCatalogEntity } from './zona.catalog.entity';
+export { TipoCreditoCatalogEntity } from './tipo-credito.catalog.entity';
+export { ProductoCatalogEntity } from './producto.catalog.entity';
+export { OficialCreditoCatalogEntity } from './oficial-credito.catalog.entity';
+export { GarantiaCatalogEntity } from './garantia.catalog.entity';
+export { SectorCatalogEntity } from './sector.catalog.entity';
+export { CategoriaMorosidadCatalogEntity } from './categoria-morosidad.catalog.entity';
+export { EstatusCreditoCatalogEntity } from './estatus-credito.catalog.entity';
+export { NivelAprobacionCatalogEntity } from './nivel-aprobacion.catalog.entity';
+export { MetodologiaCatalogEntity } from './metodologia.catalog.entity';
+export { MunicipioCatalogEntity } from './municipio.catalog.entity';
+export { DepartamentoCatalogEntity } from './departamento.catalog.entity';
+export { GeneroCatalogEntity } from './genero.catalog.entity';
