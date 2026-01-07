@@ -99,7 +99,7 @@ export class CarteraImportService {
 
       const workbook = XLSX.read(file, { type: 'buffer' });
       const worksheet = workbook.Sheets[workbook.SheetNames[0]];
-      const datos = XLSX.utils.sheet_to_json(worksheet, { raw: false, defval: '' });
+      const datos = XLSX.utils.sheet_to_json(worksheet, { raw: true, defval: '' });
 
       if (!datos || datos.length === 0) {
         throw new BadRequestException('El archivo Excel está vacío');
@@ -304,6 +304,13 @@ export class CarteraImportService {
 
   private parseFecha(valor: any): Date | null {
     if (!valor) return null;
+
+    if (typeof valor === 'number') {
+      // Serial de Excel: días desde 1899-12-30
+      const excelEpoch = new Date(1899, 11, 30);
+      const fecha = new Date(excelEpoch.getTime() + valor * 86400000);
+      return isNaN(fecha.getTime()) ? null : fecha;
+    }
 
     const strValor = String(valor).trim();
 

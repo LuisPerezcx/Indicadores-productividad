@@ -1,7 +1,7 @@
 import { Entity, PrimaryGeneratedColumn, Column, Index } from 'typeorm';
 
 @Entity('subcalculos_periodo')
-@Index(['idInstitucion', 'año', 'mes'], { unique: true })
+@Index(['idInstitucion', 'anio', 'mes'], { unique: true })
 export class SubcalculosPeriodoEntity {
     @PrimaryGeneratedColumn('uuid')
     id: string;
@@ -10,16 +10,10 @@ export class SubcalculosPeriodoEntity {
     idInstitucion: string;
 
     @Column()
-    año: number;
+    anio: number;
 
     @Column()
     mes: number; // 1-12
-
-    @Column()
-    numeroTotalEmpleados: number;
-
-    @Column({ type: 'int', nullable: true })
-    numeroDiasPromedioTrabajo: number | null;
 
     @Column()
     numeroTotalSociosClientes: number;

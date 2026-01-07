@@ -38,7 +38,7 @@ export interface ICartera {
     profesion: string;
     ocupacion: string;
     dpi: string; //no esta en diccionario pero en bd si
-    etnia: string; //no esta en el diccionario pero en bd si
+    etnia: string; //no esta en el diccionario pero en bd si HACER CATALOG
     estadoCivil: string;
     nivelEducativo: string;
     tipoVivienda: string; // no esta en diccionario pero en bd si

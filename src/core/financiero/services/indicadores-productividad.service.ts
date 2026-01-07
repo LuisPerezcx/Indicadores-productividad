@@ -7,8 +7,6 @@ import { SubcalculosPeriodoEntity } from '../domain/entities/subcalculos.entity'
 interface PeriodoInput {
     mes: number; // 1-12
     año: number;
-    numeroTotalEmpleados: number;
-    numeroDiasPromedioTrabajo?: number;
 }
 
 interface ParametrosCalculoSubcalculos {
@@ -20,8 +18,6 @@ interface SubcalculosCalculados {
     periodo: string;
     mes: number;
     año: number;
-    numeroTotalEmpleados: number;
-    numeroDiasPromedioTrabajo: number | null;
     numeroTotalSociosClientes: number;
     numeroSociosClientesNuevosEnMes: number;
     numeroSociosClientesNuevosEnAño: number;
@@ -105,50 +101,41 @@ export class IndicadoresProductividadService {
         // 3. Número de socios-clientes nuevos en el año (acumulado, sin CARTERA SANEADA, sin duplicados por DPI)
         const numeroSociosClientesNuevosEnAño = await this.obtenerSociosClientesNuevosEnAño(
             idInstitucion,
-            inicioAño,
-            finPeriodoFin
+            periodo
         );
 
         // 4. Número de créditos vigentes (al final del período)
-        const numeroCreditosVigentes = await this.carteraRepo.count({
-            where: {
-                idInstitucion,
-                estatusCredito: 'VIGENTE AL DIA'
-            }
-        });
+        const numeroCreditosVigentes = await this.obtenerNumeroCreditosVigentes(
+            idInstitucion,
+            periodo
+        );
 
         // 5. Número de créditos desembolsados en el mes
-        const numeroCreditosDesembolsadosEnMes = await this.carteraRepo
-            .createQueryBuilder('c')
-            .select('COUNT(DISTINCT c.idCredito)', 'total')
-            .where('c.idInstitucion = :idInstitucion', { idInstitucion })
-            .andWhere('c.fechaOtorgamiento >= :inicio', { inicio: inicioPeriodo })
-            .andWhere('c.fechaOtorgamiento <= :fin', { fin: finPeriodoFin })
-            .getRawOne()
-            .then(result => parseInt(result?.total || 0));
+        const numeroCreditosDesembolsadosEnMes = await this.obtenerNumeroCreditosDesembolsadosEnMes(
+            idInstitucion,
+            periodo
+        );
 
-        // 6. Número de créditos desembolsados en el año
-        const numeroCreditosDesembolsadosEnAño = await this.carteraRepo
-            .createQueryBuilder('c')
-            .select('COUNT(DISTINCT c.idCredito)', 'total')
-            .where('c.idInstitucion = :idInstitucion', { idInstitucion })
-            .andWhere('c.fechaOtorgamiento >= :inicio', { inicio: inicioAño })
-            .andWhere('c.fechaOtorgamiento <= :fin', { fin: finPeriodoFin })
-            .getRawOne()
-            .then(result => parseInt(result?.total || 0));
+        // 6. Número de créditos desembolsados en el año (acumulado)
+        const numeroCreditosDesembolsadosEnAño = await this.obtenerNumeroCreditosDesembolsadosEnAño(
+            idInstitucion,
+            periodo
+        );
 
         // 7. Monto créditos desembolsado en el mes
         const montoCreditosDesembolsadoEnMes = await this.obtenerMontoDesembolsadoEnMes(
             idInstitucion,
             inicioPeriodo,
-            finPeriodoFin
+            finPeriodoFin,
+            periodo
         );
 
         // 8. Monto créditos desembolsado en el año
         const montoCreditosDesembolsadoEnAño = await this.obtenerMontoDesembolsadoEnAño(
             idInstitucion,
             inicioAño,
-            finPeriodoFin
+            finPeriodoFin,
+            periodo
         );
 
         const nombreMes = inicioPeriodo.toLocaleString('es-ES', {
@@ -160,8 +147,6 @@ export class IndicadoresProductividadService {
             periodo: nombreMes,
             mes: periodo.mes,
             año: periodo.año,
-            numeroTotalEmpleados: periodo.numeroTotalEmpleados,
-            numeroDiasPromedioTrabajo: periodo.numeroDiasPromedioTrabajo || null,
             numeroTotalSociosClientes,
             numeroSociosClientesNuevosEnMes,
             numeroSociosClientesNuevosEnAño,
@@ -185,6 +170,7 @@ export class IndicadoresProductividadService {
             .andWhere('c.mesCorte = :mes', { mes })
             .andWhere('c.anioCorte = :anio', { anio: anio })
             .andWhere('c.estatusCredito != :estatusSaneada', { estatusSaneada: 'CARTERA SANEADA' })
+            .andWhere('c.deshabilitado = :deshabilitado', { deshabilitado: false })
             .getRawOne();
 
         return parseInt(result?.total || 0);
@@ -200,8 +186,10 @@ export class IndicadoresProductividadService {
 
         const result = await this.carteraRepo
             .createQueryBuilder('c')
-            .select('COUNT(c.claveSocio)', 'total')
+            .select('COUNT(*)', 'total')
             .where('c.idInstitucion = :idInstitucion', { idInstitucion })
+            .andWhere('c.mesCorte = :mes', { mes })
+            .andWhere('c.anioCorte = :anio', { anio: anio })
             .andWhere('c.fechaOtorgamiento >= :inicio', { inicio: inicioPeriodo })
             .andWhere('c.fechaOtorgamiento <= :fin', { fin: finPeriodo })
             .andWhere('c.ciclo = :ciclo', { ciclo: 1 })
@@ -212,31 +200,121 @@ export class IndicadoresProductividadService {
 
     private async obtenerSociosClientesNuevosEnAño(
         idInstitucion: string,
-        fechaInicio: Date,
-        fechaFin: Date
+        periodo: PeriodoInput
+    ): Promise<number> {
+        const numeroSociosClientesNuevosEnMes = await this.obtenerSociosClientesNuevosEnMes(
+            idInstitucion,
+            periodo.mes,
+            periodo.año
+        );
+
+        // Obtener el período anterior (mes anterior del mismo año)
+        const mesAnterior = periodo.mes - 1;
+        if (mesAnterior < 1) {
+            // Si es enero (mes 1), no hay período anterior en este año
+            return numeroSociosClientesNuevosEnMes;
+        }
+
+        const subcalculoAnterior = await this.subcalculosRepo.findOne({
+            where: {
+                idInstitucion,
+                mes: mesAnterior,
+                anio: periodo.año
+            }
+        });
+
+        // Si hay período anterior, acumula
+        if (subcalculoAnterior) {
+            return numeroSociosClientesNuevosEnMes + subcalculoAnterior.numeroSociosClientesNuevosEnAño;
+        }
+
+        // Si no hay anterior, retorna solo el mes actual
+        return numeroSociosClientesNuevosEnMes;
+    }
+
+    private async obtenerNumeroCreditosVigentes(
+        idInstitucion: string,
+        periodo: PeriodoInput
     ): Promise<number> {
         const result = await this.carteraRepo
             .createQueryBuilder('c')
-            .select('COUNT(DISTINCT c.claveSocio)', 'total')
+            .select('COUNT(*)', 'total')
             .where('c.idInstitucion = :idInstitucion', { idInstitucion })
+            .andWhere('c.mesCorte = :mes', { mes: periodo.mes })
+            .andWhere('c.anioCorte = :anio', { anio: periodo.año })
             .andWhere('c.estatusCredito != :estatusSaneada', { estatusSaneada: 'CARTERA SANEADA' })
-            .andWhere('c.deshabilitado = :deshabilitado', { deshabilitado: false })
-            .andWhere('c.fechaOtorgamiento >= :inicio', { inicio: fechaInicio })
-            .andWhere('c.fechaOtorgamiento <= :fin', { fin: fechaFin })
             .getRawOne();
 
         return parseInt(result?.total || 0);
     }
 
+    private async obtenerNumeroCreditosDesembolsadosEnMes(
+        idInstitucion: string,
+        periodo: PeriodoInput
+    ): Promise<number> {
+        const inicioPeriodo = new Date(periodo.año, periodo.mes - 1, 1);
+        const finPeriodo = new Date(periodo.año, periodo.mes, 0);
+
+        const result = await this.carteraRepo
+            .createQueryBuilder('c')
+            .select('COUNT(DISTINCT c.idCredito)', 'total')
+            .where('c.idInstitucion = :idInstitucion', { idInstitucion })
+            .andWhere('c.mesCorte = :mes', { mes: periodo.mes })
+            .andWhere('c.anioCorte = :anio', { anio: periodo.año })
+            .andWhere('c.fechaOtorgamiento >= :inicio', { inicio: inicioPeriodo })
+            .andWhere('c.fechaOtorgamiento <= :fin', { fin: finPeriodo })
+            .getRawOne();
+
+        return parseInt(result?.total || 0);
+    }
+
+
+    private async obtenerNumeroCreditosDesembolsadosEnAño(
+        idInstitucion: string,
+        periodo: PeriodoInput
+    ): Promise<number> {
+        const numeroCreditosDesembolsadosEnMes = await this.obtenerNumeroCreditosDesembolsadosEnMes(
+            idInstitucion,
+            periodo
+        );
+
+        // Obtener el período anterior (mes anterior del mismo año)
+        const mesAnterior = periodo.mes - 1;
+        if (mesAnterior < 1) {
+            // Si es enero (mes 1), no hay período anterior en este año
+            return numeroCreditosDesembolsadosEnMes;
+        }
+
+        const subcalculoAnterior = await this.subcalculosRepo.findOne({
+            where: {
+                idInstitucion,
+                mes: mesAnterior,
+                anio: periodo.año
+            }
+        });
+
+        // Si hay período anterior, acumula
+        if (subcalculoAnterior) {
+            return numeroCreditosDesembolsadosEnMes + subcalculoAnterior.numeroCreditosDesembolsadosEnAño;
+        }
+
+        // Si no hay anterior, retorna solo el mes actual
+        return numeroCreditosDesembolsadosEnMes;
+    }
+
+
     private async obtenerMontoDesembolsadoEnMes(
         idInstitucion: string,
         fechaInicio: Date,
-        fechaFin: Date
+        fechaFin: Date,
+        periodo: PeriodoInput
     ): Promise<number> {
         const result = await this.carteraRepo
             .createQueryBuilder('c')
             .select('SUM(c.montoOtorgado)', 'total')
             .where('c.idInstitucion = :idInstitucion', { idInstitucion })
+            .andWhere('c.mesCorte = :mes', { mes: periodo.mes })
+            .andWhere('c.anioCorte = :anio', { anio: periodo.año })
             .andWhere('c.fechaOtorgamiento >= :inicio', { inicio: fechaInicio })
             .andWhere('c.fechaOtorgamiento <= :fin', { fin: fechaFin })
             .getRawOne();
@@ -247,12 +325,15 @@ export class IndicadoresProductividadService {
     private async obtenerMontoDesembolsadoEnAño(
         idInstitucion: string,
         fechaInicio: Date,
-        fechaFin: Date
+        fechaFin: Date,
+        periodo: PeriodoInput
     ): Promise<number> {
         const result = await this.carteraRepo
             .createQueryBuilder('c')
             .select('SUM(c.montoOtorgado)', 'total')
             .where('c.idInstitucion = :idInstitucion', { idInstitucion })
+            .andWhere('c.mesCorte = :mes', { mes: periodo.mes })
+            .andWhere('c.anioCorte = :anio', { anio: periodo.año })
             .andWhere('c.fechaOtorgamiento >= :inicio', { inicio: fechaInicio })
             .andWhere('c.fechaOtorgamiento <= :fin', { fin: fechaFin })
             .getRawOne();
@@ -268,7 +349,7 @@ export class IndicadoresProductividadService {
         const existente = await this.subcalculosRepo.findOne({
             where: {
                 idInstitucion,
-                año: subcalculos.año,
+                anio: subcalculos.año,
                 mes: subcalculos.mes
             }
         });
@@ -276,8 +357,6 @@ export class IndicadoresProductividadService {
         if (existente) {
             // Actualizar
             await this.subcalculosRepo.update(existente.id, {
-                numeroTotalEmpleados: subcalculos.numeroTotalEmpleados,
-                numeroDiasPromedioTrabajo: subcalculos.numeroDiasPromedioTrabajo,
                 numeroTotalSociosClientes: subcalculos.numeroTotalSociosClientes,
                 numeroSociosClientesNuevosEnMes: subcalculos.numeroSociosClientesNuevosEnMes,
                 numeroSociosClientesNuevosEnAño: subcalculos.numeroSociosClientesNuevosEnAño,
@@ -291,10 +370,8 @@ export class IndicadoresProductividadService {
             // Crear nuevo
             const nuevoSubcalculo = this.subcalculosRepo.create({
                 idInstitucion,
-                año: subcalculos.año,
+                anio: subcalculos.año,
                 mes: subcalculos.mes,
-                numeroTotalEmpleados: subcalculos.numeroTotalEmpleados,
-                numeroDiasPromedioTrabajo: subcalculos.numeroDiasPromedioTrabajo,
                 numeroTotalSociosClientes: subcalculos.numeroTotalSociosClientes,
                 numeroSociosClientesNuevosEnMes: subcalculos.numeroSociosClientesNuevosEnMes,
                 numeroSociosClientesNuevosEnAño: subcalculos.numeroSociosClientesNuevosEnAño,

@@ -2,8 +2,6 @@ export interface SubcalculosCalculados {
     periodo: string;
     mes: number;
     año: number;
-    numeroTotalEmpleados: number;
-    numeroDiasPromedioTrabajo: number | null;
     numeroTotalSociosClientes: number;
     numeroSociosClientesNuevosEnMes: number;
     numeroSociosClientesNuevosEnAño: number;
@@ -17,8 +15,6 @@ export interface SubcalculosCalculados {
 export interface PeriodoInput {
     mes: number;
     año: number;
-    numeroTotalEmpleados: number;
-    numeroDiasPromedioTrabajo?: number;
 }
 
 export interface ParametrosCalculoSubcalculos {
